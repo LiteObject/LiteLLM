@@ -1,0 +1,34 @@
+#!/bin/sh
+# Block committing secrets — even via `git add -f .env`.
+# Install: git config core.hooksPath .githooks   (see README.md)
+# Bypass (deliberate only): git commit --no-verify
+
+fail=0
+
+# 1. Forbidden paths in the index (staged), regardless of .gitignore.
+#    .env.example is the only allowed env file; litellm_config.yaml and
+#    data/ (Postgres) are local-only in this repo.
+for f in $(git diff --cached --name-only --diff-filter=ACM); do
+  case "$f" in
+    .env|.env.*|*/.env|*/.env.*|litellm_config.yaml|*/litellm_config.yaml|data/*|*.db|*.db-wal|*.db-shm|*.sql|*.dump)
+      if [ "$f" != ".env.example" ]; then
+        echo "pre-commit: BLOCKED secret/local file staged: $f" >&2
+        fail=1
+      fi
+      ;;
+  esac
+done
+
+# 2. Real key material in staged content (placeholders like change-me pass).
+#    The guard files themselves contain the patterns, so exclude them.
+if git diff --cached -U0 -- . ':!.githooks/pre-commit' ':!.github/workflows/secret-scan.yml' | grep -E '^\+' | grep -Eq 'sk-[A-Za-z0-9_-]{20,}|LLM_[A-Za-z0-9_]{20,}|sk-ant-|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----'; then
+  echo "pre-commit: BLOCKED possible secret in staged diff (sk-/LLM_/ghp_/AKIA/private-key pattern)." >&2
+  echo "pre-commit: If this is a false positive, review the diff, then commit with --no-verify." >&2
+  fail=1
+fi
+
+if [ "$fail" -ne 0 ]; then
+  echo "pre-commit: commit aborted. Unstage with: git restore --staged <file>" >&2
+  exit 1
+fi
+exit 0

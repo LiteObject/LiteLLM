@@ -111,3 +111,30 @@ docker compose down -v            # stop and wipe volumes (bind-mounted data sti
 ```
 
 Health check: <http://localhost:4000/health/liveliness> returns `"I'm alive!"` when serving.
+
+## Secret protection
+
+`.gitignore` stops accidental commits, but `git add -f .env` overrides it.
+Three layers prevent that:
+
+1. **Local pre-commit hook** (`.githooks/pre-commit`) — blocks staged secret
+   files (`.env*`, `litellm_config.yaml`, `data/`, `*.db*`, `*.sql`, `*.dump`)
+   and real key material in the diff, even if force-added. Install once per
+   clone:
+
+   ```powershell
+   git config core.hooksPath .githooks
+   ```
+
+   Deliberate bypass only: `git commit --no-verify` (auditable in history).
+
+2. **CI secret scan** (`.github/workflows/secret-scan.yml`) — fails push/PR
+   checks if a secret file or real key ever lands on a branch, even if the
+   local hook was bypassed. Make it required under
+   **Settings → Branches → Require status checks → `secret-scan`** so it
+   cannot be merged around.
+
+3. **GitHub secret scanning + push protection** (enable in repo settings) —
+   blocks pushes containing recognized provider keys server-side. If a secret
+   ever lands, **rotate it immediately** (master key, provider keys, Postgres
+   password) — deleting the file does not remove it from history.
