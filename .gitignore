@@ -1,0 +1,3 @@
+.env
+data/
+litellm_config.yaml
